@@ -56,6 +56,10 @@ if database_url:
         database_url = database_url.replace("postgresql://", "postgresql+psycopg2://", 1)
 
 app.config['SQLALCHEMY_DATABASE_URI'] = database_url or ('sqlite:///' + os.path.join(BASEDIR, 'bracket.db'))
+app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
+    'pool_pre_ping': True,
+    'pool_recycle': 300,
+}
 app.config['SECRET_KEY'] = SECRET_KEY
 # The admin login lives in the session cookie. SameSite=Lax stops other websites from
 # submitting forms (e.g. Reset Tournament) with it; Secure keeps it HTTPS-only on Render
