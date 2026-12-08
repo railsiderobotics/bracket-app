@@ -1287,6 +1287,22 @@ def stage2_bracket():
                     flash(error, 'error')
                 else:
                     session[last_key] = 1
+        elif action == 'reset_stage2':
+            Match.query.filter(
+                Match.bot_class == bot_class,
+                Match.stage.in_(('s2', 's2_placement'))
+            ).delete(synchronize_session=False)
+            TournamentSetting.query.filter_by(
+                key=f'stage2_finalized_{bot_class}'
+            ).delete(synchronize_session=False)
+            session.pop(last_key, None)
+            cache.clear()
+            db.session.commit()
+            flash(
+                f'{CLASS_LABELS[bot_class]} Stage 2 bracket reset. '
+                'Teams and Stage 1 results were kept.',
+                'info'
+            )
         elif action == 'save_pairings':
             matches = matches_for('s2', 1, bot_class=bot_class)
             if stage2_bracket_finalized(bot_class):

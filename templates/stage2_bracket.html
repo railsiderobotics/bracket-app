@@ -46,6 +46,12 @@
           {% endif %}
         </form>
       {% endif %}
+      {% if bracket_generated %}
+        <form method="post" action="{{ url_for('stage2_bracket', **{'class': current_class}) }}" class="m-0">
+          <input type="hidden" name="action" value="reset_stage2">
+          <button class="btn btn-outline-danger btn-sm" onclick="return confirm('Reset only Stage 2 for this class? All Stage 2 matchups and results will be removed. Teams and Stage 1 results will be kept.');">Reset Stage 2</button>
+        </form>
+      {% endif %}
     </div>
   </div>
 
