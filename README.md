@@ -25,7 +25,13 @@ The group standings page also has a **Streaming Overlay** link, or use `/standin
 2. Copy `.env.example` to `.env` and fill in `SECRET_KEY` and `APP_PASSWORD` (the admin login password). Leave `DATABASE_URL` out to use a local SQLite file (`bracket.db`, ignored by git).
 3. Run `python app.py` and open http://localhost:5000. Log in with `APP_PASSWORD` for the admin pages.
 
-On Render, set the same variables in the service's Environment tab (with `DATABASE_URL` pointing at Neon) and start it with `gunicorn app:app`. Keep it to one gunicorn worker (gunicorn's default): the page cache lives in memory, so extra workers would show each other's stale pages.
+On Render, set the same variables in the service's Environment tab (with `DATABASE_URL` pointing at Neon), set the **Health Check Path** to `/healthz`, and use this **Start Command**:
+
+```
+gunicorn app:app --worker-class gthread --workers 2 --threads 4 --bind 0.0.0.0:$PORT
+```
+
+The public read-only pages are cached for up to 5 seconds. The cache is in each worker's memory, so workers may briefly serve different snapshots; updates become visible within 5 seconds. The logo uses a versioned URL and a one-year browser cache, so increment its `v` query parameter in `templates/base.html` when replacing the image.
 
 ## Testing and troubleshooting locally
 

@@ -30,6 +30,7 @@ if not APP_PASSWORD:
     raise RuntimeError("APP_PASSWORD environment variable is missing! Make sure it is defined in your environment variables.")
 
 app = Flask(__name__, static_folder='Image Files')
+LOGO_FILENAME = 'Horizontal Railside Rumble.png'
 
 # Rate limiter setup to prevent login brute-forcing on Render
 limiter = Limiter(
@@ -44,7 +45,7 @@ limiter = Limiter(
 # Setup Flask-Caching (using SimpleCache optimized for fast local memory retrieval)
 cache = Cache(app, config={
     'CACHE_TYPE': 'SimpleCache',
-    'CACHE_DEFAULT_TIMEOUT': 30  # Cache results for 30 seconds by default
+    'CACHE_DEFAULT_TIMEOUT': 5
 })
 
 database_url = os.environ.get("DATABASE_URL")
@@ -62,6 +63,20 @@ app.config['SECRET_KEY'] = SECRET_KEY
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 app.config['SESSION_COOKIE_SECURE'] = bool(os.environ.get('RENDER'))
 db.init_app(app)
+
+
+@app.route('/healthz')
+def healthz():
+    return 'ok', 200
+
+
+@app.after_request
+def cache_logo(response):
+    if (request.endpoint == 'static' and request.view_args
+            and request.view_args.get('filename') == LOGO_FILENAME):
+        response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
+    return response
+
 
 STAGE1_ROUNDS = ['s1_r1', 's1_r2']
 STAGE_LABELS = {
@@ -132,6 +147,10 @@ def login_required(f):
 @app.context_processor
 def inject_auth_status():
     return dict(is_authenticated=session.get("authenticated", False))
+
+
+def skip_public_page_cache():
+    return bool(session.get('authenticated') or session.get('_flashes'))
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -216,7 +235,7 @@ with app.app_context():
 
 # ---------- helpers with caching optimization ----------
 
-@cache.memoize(timeout=60)
+@cache.memoize(timeout=5)
 def get_class_settings():
     return {s.key: s.enabled for s in TournamentSetting.query.all()}
 
@@ -694,6 +713,7 @@ def index():
 
 
 @app.route('/competitor')
+@cache.cached(timeout=5, query_string=True, unless=skip_public_page_cache)
 def competitor_dashboard():
     current_class = current_selected_class('3lb')
     enabled = enabled_classes()
@@ -726,11 +746,7 @@ def competitor_dashboard():
 
 
 @app.route('/standings')
-# Cache the public standings page for 15 seconds. Admins (and anyone with a pending flash
-# message) skip the cache, so the admin navbar or someone else's message is never cached
-# and served to the public.
-@cache.cached(timeout=15, query_string=True,
-              unless=lambda: bool(session.get('authenticated') or session.get('_flashes')))
+@cache.cached(timeout=5, query_string=True, unless=skip_public_page_cache)
 def standings():
     current_class = request.args.get('class', '3lb')
     enabled = enabled_classes()
@@ -746,6 +762,7 @@ def standings():
 
 
 @app.route('/standings/overlay')
+@cache.cached(timeout=5, query_string=True)
 def standings_overlay():
     current_class = request.args.get('class', '3lb')
     enabled = enabled_classes()
@@ -757,6 +774,7 @@ def standings_overlay():
 
 
 @app.route('/competitor_results')
+@cache.cached(timeout=5, query_string=True, unless=skip_public_page_cache)
 def competitor_results():
     current_class = request.args.get('class', '3lb')
     enabled = enabled_classes()
@@ -778,6 +796,7 @@ def competitor_results():
 
 
 @app.route('/timers')
+@cache.cached(timeout=5, query_string=True, unless=skip_public_page_cache)
 def competitor_timers():
     current_class = request.args.get('class', '3lb')
     enabled = enabled_classes()
@@ -1244,6 +1263,7 @@ def stage2_bracket():
 
 
 @app.route('/stage2/overlay')
+@cache.cached(timeout=5, query_string=True)
 def stage2_overlay():
     bot_class = current_selected_class('3lb')
     bracket = stage2_bracket_data(bot_class)
@@ -1526,6 +1546,7 @@ def queue():
 
 
 @app.route('/queue/overlay')
+@cache.cached(timeout=5, query_string=True)
 def queue_overlay():
     current_class = current_selected_class('3lb')
     return render_template('queue_overlay.html',

@@ -74,7 +74,7 @@
   <nav class="navbar navbar-light bg-white mb-4" style="background-color: #fbfbfb; border-bottom: 1px solid rgba(0,0,0,.08);">
     <div class="container">
       <a class="navbar-brand" href="{{ url_for('index') }}">
-        <img src="{{ url_for('static', filename='Horizontal Railside Rumble.png') }}" alt="Bracket Control Logo" class="d-inline-block align-text-top" style="height:3rem;">
+        <img src="{{ url_for('static', filename='Horizontal Railside Rumble.png', v=1) }}" alt="Bracket Control Logo" class="d-inline-block align-text-top" style="height:3rem;">
       </a>
       <div class="d-flex gap-2 align-items-center flex-wrap">
         {% if is_authenticated %}
