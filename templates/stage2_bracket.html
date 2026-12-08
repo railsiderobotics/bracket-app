@@ -19,18 +19,34 @@
 
   <div class="d-flex justify-content-between align-items-center mb-4">
     <div>
-      <a class="btn btn-outline-primary" href="{{ url_for('stage2', round_num=session.get('stage2_last_round_' ~ current_class, 1), **{'class': current_class}) }}">View Matches</a>
+      {% if bracket_generated and bracket_finalized %}
+        <a class="btn btn-outline-primary" href="{{ url_for('stage2', round_num=session.get('stage2_last_round_' ~ current_class, 1), **{'class': current_class}) }}">View Matches</a>
+      {% elif bracket_generated %}
+        <span class="text-muted">Finalize the bracket to unlock match view.</span>
+      {% endif %}
       <a class="btn btn-outline-secondary" href="{{ url_for('stage2_overlay', **{'class': current_class}) }}" target="_blank" rel="noopener">Streaming Overlay</a>
     </div>
 
-    <form method="post" action="{{ url_for('stage2_bracket', **{'class': current_class}) }}" class="m-0">
-      <input type="hidden" name="action" value="generate_round1">
-      {% if not bracket_generated %}
-        <button class="btn btn-success fw-bold">⚡ Generate Stage 2 Bracket</button>
-      {% else %}
-        <button class="btn btn-outline-warning btn-sm" onclick="return confirm('Re-generating will erase current Stage 2 results. Continue?');">Re-generate Bracket</button>
+    <div class="d-flex gap-2 align-items-center">
+      {% if bracket_generated and not bracket_finalized %}
+        <form method="post" action="{{ url_for('stage2_bracket', **{'class': current_class}) }}" class="m-0">
+          <input type="hidden" name="action" value="finalize_bracket">
+          <button class="btn btn-primary fw-bold" onclick="return confirm('Finalize this bracket? Pairings cannot be changed afterward.');">Finalize Bracket</button>
+        </form>
+      {% elif bracket_finalized %}
+        <span class="badge bg-success">Bracket Finalized</span>
       {% endif %}
-    </form>
+      {% if not bracket_finalized %}
+        <form method="post" action="{{ url_for('stage2_bracket', **{'class': current_class}) }}" class="m-0">
+          <input type="hidden" name="action" value="generate_round1">
+          {% if not bracket_generated %}
+            <button class="btn btn-success fw-bold">⚡ Generate Stage 2 Bracket</button>
+          {% else %}
+            <button class="btn btn-outline-warning btn-sm" onclick="return confirm('Re-generating will erase current Stage 2 results. Continue?');">Re-generate Bracket</button>
+          {% endif %}
+        </form>
+      {% endif %}
+    </div>
   </div>
 
   {% if not bracket_generated %}
@@ -79,9 +95,13 @@
       </div>
       <div><button type="submit" class="btn btn-primary">Save Pairings</button></div>
     </form>
+  {% elif bracket_generated and bracket_finalized %}
+    <div class="alert alert-success mb-4">
+      This bracket is finalized. Pairings are locked and the match view is available.
+    </div>
   {% elif bracket_generated %}
     <div class="alert alert-secondary mb-4">
-      First-round pairings are locked after a match starts or results are entered, or after the next round is generated.
+      Finalize this bracket to lock the pairings and unlock match view.
     </div>
   {% endif %}
 

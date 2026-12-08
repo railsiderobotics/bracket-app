@@ -681,6 +681,8 @@ def generate_stage2_round1(bot_class):
 
 
 def stage2_round1_pairings_editable(bot_class):
+    if stage2_bracket_finalized(bot_class):
+        return False
     matches = matches_for('s2', 1, bot_class=bot_class)
     if not matches:
         return False
@@ -697,6 +699,14 @@ def stage2_round1_pairings_editable(bot_class):
         )
         for match in matches
     )
+
+
+def stage2_bracket_finalized(bot_class):
+    setting = TournamentSetting.query.filter_by(
+        key=f'stage2_finalized_{bot_class}',
+        enabled=True
+    ).first()
+    return setting is not None
 
 
 # ---------- dashboard & competitor routes ----------
@@ -1013,6 +1023,15 @@ def teams():
                 bot_class_value = request.form.get(f'bot_class_{t.id}', t.bot_class)
                 if bot_class_value not in BOT_CLASSES:
                     bot_class_value = t.bot_class
+                if (bot_class_value != t.bot_class
+                        and stage2_bracket_finalized(t.bot_class)
+                        and Match.query.filter(
+                            Match.stage == 's2',
+                            Match.bot_class == t.bot_class,
+                            or_(Match.team1_id == t.id, Match.team2_id == t.id)
+                        ).first()):
+                    flash('Reset the tournament before moving bots out of a finalized Stage 2 bracket.', 'error')
+                    return redirect(url_for('teams', **{'class': current_class}))
                 if bot_name is not None and assigned_team_name is not None:
                     bot_name = bot_name.strip()
                     assigned_team_name = assigned_team_name.strip()
@@ -1039,18 +1058,24 @@ def teams():
         elif action == 'delete':
             t = get_by_id(Team, request.form.get('team_id'))
             if t:
-                Match.query.filter(or_(Match.team1_id == t.id,
-                                        Match.team2_id == t.id,
-                                        Match.winner_id == t.id)).delete(synchronize_session=False)
-                db.session.delete(t)
+                if stage2_bracket_finalized(t.bot_class):
+                    flash('Reset the tournament before deleting bots from a class with a finalized Stage 2 bracket.', 'error')
+                else:
+                    Match.query.filter(or_(Match.team1_id == t.id,
+                                            Match.team2_id == t.id,
+                                            Match.winner_id == t.id)).delete(synchronize_session=False)
+                    db.session.delete(t)
+                    cache.clear()
+                    db.session.commit()
+        elif action == 'clear_all':
+            if stage2_bracket_finalized(bot_class):
+                flash('Reset the tournament before clearing a class with a finalized Stage 2 bracket.', 'error')
+            else:
+                Match.query.filter_by(bot_class=bot_class).delete(synchronize_session=False)
+                Team.query.filter_by(bot_class=bot_class).delete(synchronize_session=False)
                 cache.clear()
                 db.session.commit()
-        elif action == 'clear_all':
-            Match.query.filter_by(bot_class=bot_class).delete(synchronize_session=False)
-            Team.query.filter_by(bot_class=bot_class).delete(synchronize_session=False)
-            cache.clear()
-            db.session.commit()
-            flash(f'All {CLASS_LABELS[bot_class]} bots cleared.', 'info')
+                flash(f'All {CLASS_LABELS[bot_class]} bots cleared.', 'info')
         return redirect(url_for('teams', **{'class': bot_class}))
 
     all_teams = Team.query.filter_by(bot_class=current_class).order_by(Team.name).all()
@@ -1074,7 +1099,9 @@ def settings():
         flash('Global tournament settings updated.', 'info')
         return redirect(url_for('settings'))
 
-    settings = TournamentSetting.query.order_by(TournamentSetting.key).all()
+    settings = TournamentSetting.query.filter(
+        TournamentSetting.key.in_(BOT_CLASSES)
+    ).order_by(TournamentSetting.key).all()
     return render_template('settings.html', settings=settings, CLASS_LABELS=CLASS_LABELS)
 
 
@@ -1252,13 +1279,19 @@ def stage2_bracket():
     if request.method == 'POST':
         action = request.form.get('action')
         if action == 'generate_round1':
-            error = generate_stage2_round1(bot_class)
-            if error:
-                flash(error, 'error')
+            if stage2_bracket_finalized(bot_class):
+                flash('This Stage 2 bracket is finalized and cannot be regenerated.', 'error')
             else:
-                session[last_key] = 1
+                error = generate_stage2_round1(bot_class)
+                if error:
+                    flash(error, 'error')
+                else:
+                    session[last_key] = 1
         elif action == 'save_pairings':
             matches = matches_for('s2', 1, bot_class=bot_class)
+            if stage2_bracket_finalized(bot_class):
+                flash('This Stage 2 bracket is finalized; its pairings cannot be changed.', 'error')
+                return redirect(url_for('stage2_bracket', **{'class': bot_class}))
             if not stage2_round1_pairings_editable(bot_class):
                 flash('Stage 2 first-round pairings can only be changed before a match starts or results are entered.', 'error')
                 return redirect(url_for('stage2_bracket', **{'class': bot_class}))
@@ -1312,9 +1345,23 @@ def stage2_bracket():
             cache.clear()
             db.session.commit()
             flash('Stage 2 first-round pairings updated.', 'info')
+        elif action == 'finalize_bracket':
+            if not class_stage2_ready(bot_class) or not round_generated('s2', 1, bot_class):
+                flash('Generate a Stage 2 bracket before finalizing it.', 'error')
+                return redirect(url_for('stage2_bracket', **{'class': bot_class}))
+            setting_key = f'stage2_finalized_{bot_class}'
+            status = TournamentSetting.query.filter_by(key=setting_key).first()
+            if status is None:
+                db.session.add(TournamentSetting(key=setting_key, enabled=True))
+            else:
+                status.enabled = True
+            cache.clear()
+            db.session.commit()
+            flash('Stage 2 bracket finalized. Match view is now available and pairings are locked.', 'info')
         return redirect(url_for('stage2_bracket', **{'class': bot_class}))
 
     bracket = stage2_bracket_data(bot_class)
+    bracket_finalized = stage2_bracket_finalized(bot_class)
     first_round_teams = []
     if bracket and bracket[0].get('generated'):
         seeded_team_ids = {
@@ -1348,6 +1395,7 @@ def stage2_bracket():
                            qualifiers_ready=qualifiers_ready,
                            first_round_teams=first_round_teams,
                            pairings_editable=pairings_editable,
+                           bracket_finalized=bracket_finalized,
                            champion=champion, second_place=second_place, third_place=third_place,
                            current_class=bot_class, BOT_CLASSES=enabled,
                            CLASS_LABELS=CLASS_LABELS)
@@ -1369,6 +1417,10 @@ def stage2(round_num):
     if bot_class not in enabled:
         bot_class = next((cls for cls in enabled if class_stage2_ready(cls)), None)
         bot_class = bot_class if bot_class else (enabled[0] if enabled else '3lb')
+
+    if not stage2_bracket_finalized(bot_class):
+        flash('Finalize the Stage 2 bracket before opening match view.', 'error')
+        return redirect(url_for('stage2_bracket', **{'class': bot_class}))
 
     last_key = f'stage2_last_round_{bot_class}'
 
@@ -1564,6 +1616,10 @@ def queue():
         action = request.form.get('action')
         m = get_by_id(Match, request.form.get('match_id'))
 
+        if m and m.stage in ('s2', 's2_placement') and not stage2_bracket_finalized(m.bot_class):
+            flash('Finalize the Stage 2 bracket before managing its matches.', 'error')
+            return redirect(url_for('queue', **{'class': current_class}))
+
         if action == 'start_match' and m:
             if m.is_bye or m.winner_id is not None or m.queue_status != 'queued':
                 flash('That match is no longer waiting in the queue.', 'error')
@@ -1686,6 +1742,9 @@ def reorder_queue():
 @login_required
 def reset_tournament():
     Match.query.delete()
+    TournamentSetting.query.filter(
+        TournamentSetting.key.in_([f'stage2_finalized_{cls}' for cls in BOT_CLASSES])
+    ).delete(synchronize_session=False)
     Team.query.update({
         Team.last_match_end_time: None,
         Team.extension_used: False
