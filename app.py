@@ -680,6 +680,25 @@ def generate_stage2_round1(bot_class):
     return None
 
 
+def stage2_round1_pairings_editable(bot_class):
+    matches = matches_for('s2', 1, bot_class=bot_class)
+    if not matches:
+        return False
+    if Match.query.filter(
+            Match.stage == 's2',
+            Match.bot_class == bot_class,
+            Match.round_num > 1).first():
+        return False
+    return all(
+        match.is_bye or (
+            match.winner_id is None
+            and not match.locked
+            and match.queue_status == 'queued'
+        )
+        for match in matches
+    )
+
+
 # ---------- dashboard & competitor routes ----------
 
 @app.route('/')
@@ -1238,9 +1257,75 @@ def stage2_bracket():
                 flash(error, 'error')
             else:
                 session[last_key] = 1
+        elif action == 'save_pairings':
+            matches = matches_for('s2', 1, bot_class=bot_class)
+            if not stage2_round1_pairings_editable(bot_class):
+                flash('Stage 2 first-round pairings can only be changed before a match starts or results are entered.', 'error')
+                return redirect(url_for('stage2_bracket', **{'class': bot_class}))
+
+            seeded_team_ids = {
+                team_id
+                for match in matches
+                for team_id in (match.team1_id, match.team2_id)
+                if team_id is not None
+            }
+            assigned_team_ids = set()
+            updated_pairings = []
+            invalid_pairings = False
+
+            for match in matches:
+                team1_field = f'team1_{match.id}'
+                team2_field = f'team2_{match.id}'
+                if team1_field not in request.form or team2_field not in request.form:
+                    invalid_pairings = True
+                    break
+
+                team1_id = parse_id(request.form.get(team1_field))
+                team2_value = request.form.get(team2_field)
+                team2_id = parse_id(team2_value) if team2_value else None
+                if (team1_id is None or (team2_value and team2_id is None)
+                        or team1_id == team2_id):
+                    invalid_pairings = True
+                    break
+
+                for team_id in (team1_id, team2_id):
+                    if team_id is not None:
+                        if team_id not in seeded_team_ids or team_id in assigned_team_ids:
+                            invalid_pairings = True
+                            break
+                        assigned_team_ids.add(team_id)
+                if invalid_pairings:
+                    break
+                updated_pairings.append((match, team1_id, team2_id))
+
+            if invalid_pairings or assigned_team_ids != seeded_team_ids:
+                flash('Each Stage 2 qualifier must appear exactly once in the first-round pairings.', 'error')
+                return redirect(url_for('stage2_bracket', **{'class': bot_class}))
+
+            for match, team1_id, team2_id in updated_pairings:
+                match.team1_id = team1_id
+                match.team2_id = team2_id
+                match.is_bye = team2_id is None
+                match.winner_id = team1_id if match.is_bye else None
+                match.result_type = None
+                match.locked = match.is_bye
+            cache.clear()
+            db.session.commit()
+            flash('Stage 2 first-round pairings updated.', 'info')
         return redirect(url_for('stage2_bracket', **{'class': bot_class}))
 
     bracket = stage2_bracket_data(bot_class)
+    first_round_teams = []
+    if bracket and bracket[0].get('generated'):
+        seeded_team_ids = {
+            team_id
+            for match in bracket[0]['matches']
+            for team_id in (match.team1_id, match.team2_id)
+            if team_id is not None
+        }
+        first_round_teams = Team.query.filter(Team.id.in_(seeded_team_ids))\
+                                      .order_by(Team.name).all()
+    pairings_editable = stage2_round1_pairings_editable(bot_class)
     placement_match = stage2_placement_match(bot_class)
     qualifiers_ready = class_stage2_ready(bot_class)
     champion = None
@@ -1261,6 +1346,8 @@ def stage2_bracket():
     return render_template('stage2_bracket.html', bracket=bracket,
                            placement_match=placement_match,
                            qualifiers_ready=qualifiers_ready,
+                           first_round_teams=first_round_teams,
+                           pairings_editable=pairings_editable,
                            champion=champion, second_place=second_place, third_place=third_place,
                            current_class=bot_class, BOT_CLASSES=enabled,
                            CLASS_LABELS=CLASS_LABELS)

@@ -37,6 +37,52 @@
     <div class="alert alert-info mb-4">
       Bracket structure preview shown below. Click <strong>Generate Stage 2 Bracket</strong> above to seed qualifiers and begin Stage 2.
     </div>
+  {% elif pairings_editable %}
+    <form method="post" action="{{ url_for('stage2_bracket', **{'class': current_class}) }}" class="card card-body mb-4">
+      <input type="hidden" name="action" value="save_pairings">
+      <h5 class="mb-2">Suggested first-round pairings</h5>
+      <p class="text-muted mb-3">Adjust the suggested matchups before any match starts. Keep every qualifier once; choose BYE where needed.</p>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-3">
+          <thead>
+            <tr>
+              <th>Match</th>
+              <th>Bot 1</th>
+              <th></th>
+              <th>Bot 2</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for match in bracket[0].matches %}
+              <tr>
+                <th scope="row">{{ loop.index }}</th>
+                <td>
+                  <select name="team1_{{ match.id }}" class="form-select" required>
+                    {% for team in first_round_teams %}
+                      <option value="{{ team.id }}" {% if team.id == match.team1_id %}selected{% endif %}>{{ team.display_name }}</option>
+                    {% endfor %}
+                  </select>
+                </td>
+                <td class="text-center">vs</td>
+                <td>
+                  <select name="team2_{{ match.id }}" class="form-select">
+                    <option value="" {% if match.is_bye %}selected{% endif %}>BYE</option>
+                    {% for team in first_round_teams %}
+                      <option value="{{ team.id }}" {% if team.id == match.team2_id %}selected{% endif %}>{{ team.display_name }}</option>
+                    {% endfor %}
+                  </select>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div><button type="submit" class="btn btn-primary">Save Pairings</button></div>
+    </form>
+  {% elif bracket_generated %}
+    <div class="alert alert-secondary mb-4">
+      First-round pairings are locked after a match starts or results are entered, or after the next round is generated.
+    </div>
   {% endif %}
 
   <style>

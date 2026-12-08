@@ -4,6 +4,8 @@ Bracketing and Queueing System for Railside Rumble Competition
 
 Uses Neon Postgres Database
 
+After generating Stage 2, admins can adjust the suggested first-round matchups on the bracket page, including assigning a bye. Every qualifier must appear exactly once. Pairings become locked once a match starts, a result is entered, or the next round is generated.
+
 Deployed on Render
 
 To ensure website remains active and doesn't spin down after 15 minutes of activity this uses uptime robot to ping the website every 5 minutes.
